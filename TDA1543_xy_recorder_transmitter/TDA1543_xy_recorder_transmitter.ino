@@ -101,13 +101,29 @@ void add_ortho(short num_lines,
       radio.startListening();  // Now, resume listening so we catch the next packets.
 }
 
+unsigned long diff(unsigned long a, unsigned long b) {
+	if(a > b)
+		return a - b;
+	else
+		return b - a;
+}
+
+unsigned long new_x, new_y, last_x, last_y;
 void loop() {
-  
+    
     if(digitalRead(4) == 0) {
-      //add_ortho(13, 10000, 50, 5, 0x0F0F);
-      add_walk(random(65536), random(65536), 5);
-      add_stay(4000);
-      while(digitalRead(4) == 0) {}
+		for(int ii=0; ii < 3; ii++) {
+			do { 
+				new_x = random(65536);
+				new_y = random(65536);
+			} while (diff(new_x, last_x) < 20000 && diff(new_y, last_y) < 20000);
+			last_x = new_x;
+			last_y = new_y;
+			//add_ortho(13, 10000, 50, 5, 0x0F0F);
+			add_walk(new_x, new_y, 10);
+			add_stay(100);
+		}
+		while(digitalRead(4) == 0) {}
     }
 
     if(digitalRead(5) == 0) {
