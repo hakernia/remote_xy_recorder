@@ -19,8 +19,8 @@ typedef enum { role_ping_out = 1,
                role_pong_back } role_e;                                     // The various roles supported by this sketch
 role_e role;                                                                // The role of the current running sketch
 
-
 int add_beats(unsigned char byte_count, unsigned short bit_count, unsigned char bitmap[]);
+int add_beat_event(unsigned char payload_byte_count, unsigned short bit_count, unsigned char bitmap[]);
 
 void tick_radio() {
   if (role == role_pong_back) {
@@ -139,6 +139,7 @@ int add_ortho(unsigned short n, unsigned short len, unsigned short s, unsigned s
 #define MAX_BEATMAP_SIZE  16
 #define BEAT_PIN           5
 #define BEAT_MULT          0
+unsigned short num_bits_in_beat = 0;
 unsigned short beat_mult_ticks = 0;
 unsigned char beatmap[MAX_BEATMAP_SIZE];
 unsigned char  events[BEAT_EVENT_ARRAY_SIZE];
@@ -148,7 +149,7 @@ unsigned short e_begin = 0,
 unsigned short beat_length    = 45;  // in ticks
 unsigned short beat_duty      = 45;  // in ticks <= beat_length
 unsigned short beat_bit_ticks =  0;  //
-unsigned short beat_bit_num   =  0;
+short beat_bit_num   =  -1;
 char beat_state = 0;
 
 
@@ -192,36 +193,63 @@ int add_beat_event(unsigned char payload_byte_count, unsigned short bit_count, u
   return true;
 }
 
+int add_beats(unsigned char payload_byte_count, unsigned short bit_count, unsigned char bitmap[]) {
+  if(payload_byte_count < sizeof(beatmap)) {
+    memcpy(&beatmap[0], &bitmap[0], payload_byte_count);
+	beat_bit_num = 0; // start beating
+	num_bits_in_beat = bit_count;
+  }
+  return true;
+}
+
+
 void tick_beats() {
   unsigned char beat_byte;
   unsigned char beat_bit;
+  static unsigned long startMillis = millis();
+  static unsigned long beatPeriod = 100;
+  unsigned long currMillis = millis();
+  
 
-  if(beat_bit_ticks == 0) {
-    beat_byte = (beat_bit_num / 8);
-    beat_bit = (beat_bit_num % 8);
-    beat_state = (beatmap[beat_byte] & (1 << beat_bit)) > 0;
+  //if(beat_bit_ticks == 0) {
+  if(currMillis - startMillis > beatPeriod) {
+	startMillis = currMillis;
+	
+    if(beat_bit_num >= 0 && beat_bit_num < num_bits_in_beat) {
+      beat_bit_num++;
+      beat_byte = (beat_bit_num / 8);
+      beat_bit = (beat_bit_num % 8);
+      beat_state = (beatmap[beat_byte] & (1 << beat_bit)) > 0;
+	}
+    else {
+      beat_bit_num = -1;  // stop beating
+	}
   }
   
-  if(beat_bit_ticks < beat_length) {
-    if(beat_mult_ticks < BEAT_MULT)
-      beat_mult_ticks++;
-    else {
-      beat_mult_ticks = 0;
-      beat_bit_ticks++;
-    }
-  }
-  else {
-    beat_bit_ticks = 0;
-    if(beat_bit_num < MAX_BEATMAP_SIZE * 8)
-      beat_bit_num++;
-    else
-      beat_bit_num = 0;
-  }
+//  if(beat_bit_ticks < beat_length) {
+//    if(beat_mult_ticks < BEAT_MULT)
+//      beat_mult_ticks++;
+//    else {
+//      beat_mult_ticks = 0;
+//      beat_bit_ticks++;
+//    }
+//  }
+//  else {
+//    beat_bit_ticks = 0;
+//    if(beat_bit_num < MAX_BEATMAP_SIZE * 8)
+//      beat_bit_num++;
+//    else
+//      beat_bit_num = 0;
+//  }
 }
 
 
 void setup() {
   pinMode(BEAT_PIN, OUTPUT);
+  digitalWrite(BEAT_PIN, LOW);
+  delay(500);
+  digitalWrite(BEAT_PIN, HIGH);
+  delay(500);
   digitalWrite(BEAT_PIN, LOW);
   
   pinMode(LED_BUILTIN, OUTPUT);
@@ -253,23 +281,23 @@ void setup() {
   xyw.init();
   xyw.set_target(-32767, -32767, 10);
   // Initial test sequence (two squares)
-  xyw.add_walk(-32767, -32767, 10);
-  xyw.add_walk(32767, -32767, 10);
-  xyw.add_walk(32767, 32767, 10);
-  xyw.add_walk(-32767, 32767, 10);
-  xyw.add_walk(-32767, -32767, 10);
-  xyw.add_walk(32767, -32767, 10);
-  xyw.add_walk(32767, 32767, 10);
-  xyw.add_walk(-32767, 32767, 10);
+//  xyw.add_walk(-32767, -32767, 10);
+//  xyw.add_walk(32767, -32767, 10);
+//  xyw.add_walk(32767, 32767, 10);
+//  xyw.add_walk(-32767, 32767, 10);
+//  xyw.add_walk(-32767, -32767, 10);
+//  xyw.add_walk(32767, -32767, 10);
+//  xyw.add_walk(32767, 32767, 10);
+//  xyw.add_walk(-32767, 32767, 10);
   xyw.add_walk(-32767, -32767, 10);
   xyw.add_walk(0, 0, 200);
   xyw.add_stay(2000);
 
-  *(unsigned short*)&receive_payload[0] = 0x881F;
-  *(unsigned short*)&receive_payload[2] = 0x0000;
-  *(unsigned short*)&receive_payload[8] = 0x881F;
-  *(unsigned short*)&receive_payload[10] = 0x0100;
-  add_beats(16, 128, receive_payload);
+  *(unsigned int*)&receive_payload[0] = 0x2490;
+  *(unsigned int*)&receive_payload[2] = 0x0001;
+  *(unsigned int*)&receive_payload[4] = 0x0100;
+  *(unsigned int*)&receive_payload[6] = 0xF000;
+  add_beats(8, 64, receive_payload);
   //memset(beatmap, 0xFF, 2);
   //*(unsigned short*)&beatmap[0] = 0xCD;
   //*(unsigned short*)&beatmap[2] = 0xF1;
@@ -277,9 +305,19 @@ void setup() {
   print_events();
 }
 
+void klik() {
+  *(unsigned int*)&receive_payload[0] = 0x0808;
+  add_beats(2, 16, receive_payload);
+}
+
+int state;
+int last_state;
 void loop() {
-  xyw.tick();
+  state = xyw.tick();
   dac.send_data(xyw.val1, xyw.val2);
+  if(last_state && state == 0)
+	  klik();
+  last_state = state;
 
   tick_beats();
   digitalWrite(BEAT_PIN, beat_state);
